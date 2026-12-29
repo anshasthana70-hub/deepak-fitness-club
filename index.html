@@ -940,7 +940,176 @@
     }
 
     renderAll();
-    initFirebase();
-  </script>
+    <script>
+(function () {
+  const OWNER_PIN = "86300";
+  const PIN_SESSION_KEY = "dfc_owner_unlocked_v1";
+  const CONFIG_STORAGE_KEY = "dfc_fb_config_v3";
+
+  const DEFAULT_FB_CONFIG = {
+    apiKey: "AIzaSyCPEV5_zHX1ezccL_iRTzsludfhTJzrQE8",
+    authDomain: "pfc-agra.firebaseapp.com",
+    projectId: "pfc-agra",
+    storageBucket: "pfc-agra.firebasestorage.app",
+    messagingSenderId: "551273409092",
+    appId: "1:551273409092:web:a16eac980cd0a98573aa11"
+  };
+
+  let dbInstance = null;
+
+  function getActiveFbConfig() {
+    try {
+      const saved = localStorage.getItem(CONFIG_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.projectId) return parsed;
+      }
+    } catch (_) {}
+    return DEFAULT_FB_CONFIG;
+  }
+
+  function initFirestoreSync() {
+    try {
+      if (typeof firebase === "undefined" || !firebase.apps) return null;
+      const cfg = getActiveFbConfig();
+      const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg);
+      dbInstance = app.firestore ? app.firestore() : null;
+      if (dbInstance) {
+        const badge = document.querySelector("[data-fb-status]") ||
+          Array.from(document.querySelectorAll("span,div,button")).find(el =>
+            (el.textContent || "").includes("Firebase Live")
+          );
+        if (badge) badge.textContent = "Firebase Live (PIN)";
+      }
+      return dbInstance;
+    } catch (err) {
+      console.warn("Firestore init skipped:", err);
+      return null;
+    }
+  }
+
+  function showOwnerError(msg) {
+    let errEl = document.getElementById("ownerPinError");
+    if (!errEl) {
+      const form = document.querySelector("#ownerLoginForm, form") || document.body;
+      errEl = document.createElement("p");
+      errEl.id = "ownerPinError";
+      errEl.className = "mt-3 text-sm text-rose-400 font-medium";
+      form.appendChild(errEl);
+    }
+    errEl.textContent = msg;
+  }
+
+  function unlockOwnerDashboard() {
+    sessionStorage.setItem(PIN_SESSION_KEY, "1");
+    const errEl = document.getElementById("ownerPinError");
+    if (errEl) errEl.textContent = "";
+
+    const loginBox =
+      document.getElementById("ownerLoginCard") ||
+      document.getElementById("ownerLoginSection") ||
+      document.querySelector("[data-owner-login]");
+    if (loginBox) loginBox.classList.add("hidden");
+
+    const dash =
+      document.getElementById("ownerDashboard") ||
+      document.getElementById("ownerPanel") ||
+      document.querySelector("[data-owner-dashboard]");
+    if (dash) dash.classList.remove("hidden");
+
+    if (typeof window.renderOwnerDashboard === "function") {
+      window.renderOwnerDashboard();
+    }
+    initFirestoreSync();
+  }
+
+  function convertOwnerLoginUIToPin() {
+    // Purani email/password inputs ko PIN input mein badalna
+    const emailInput = document.querySelector(
+      'input[type="email"], input[name*="email" i], input[placeholder*="email" i]'
+    );
+    const passInput = document.querySelector(
+      'input[type="password"], input[name*="password" i], input[id*="pin" i]'
+    );
+
+    if (emailInput) {
+      const wrapper = emailInput.closest("label, div") || emailInput;
+      wrapper.style.display = "none";
+      emailInput.removeAttribute("required");
+    }
+
+    if (passInput) {
+      passInput.type = "password";
+      passInput.inputMode = "numeric";
+      passInput.maxLength = 6;
+      passInput.placeholder = "Enter Owner PIN (86300)";
+      passInput.value = "";
+      passInput.removeAttribute("required");
+    }
+
+    // "Forgot password?" link chhupana
+    Array.from(document.querySelectorAll("a, button")).forEach(el => {
+      const txt = (el.textContent || "").trim().toLowerCase();
+      if (txt.includes("forgot password")) {
+        el.style.display = "none";
+      }
+    });
+
+    // Heading / helper text update
+    Array.from(document.querySelectorAll("p, span")).forEach(el => {
+      const txt = (el.textContent || "").toLowerCase();
+      if (txt.includes("firebase owner email")) {
+        el.textContent = "Enter your authorized Owner PIN to manage Deepak Fitness Club.";
+      }
+    });
+  }
+
+  function handleOwnerPinSubmit(event) {
+    if (event) event.preventDefault();
+    const pinInput = document.querySelector(
+      'input[id*="pin" i], input[type="password"], input[name*="pin" i]'
+    );
+    const entered = (pinInput ? pinInput.value : "").trim();
+
+    if (entered === OWNER_PIN) {
+      unlockOwnerDashboard();
+    } else {
+      showOwnerError("Galat PIN. Sahi Owner PIN daalein.");
+    }
+    return false;
+  }
+
+  // Global helper override taaki purana auth handler call na ho
+  window.ownerLogin = handleOwnerPinSubmit;
+  window.handleOwnerLogin = handleOwnerPinSubmit;
+  window.saveFbConfigOverride = function (jsonText) {
+    const parsed = JSON.parse(jsonText);
+    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(parsed));
+    initFirestoreSync();
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    convertOwnerLoginUIToPin();
+    initFirestoreSync();
+
+    const loginBtn = Array.from(document.querySelectorAll("button")).find(btn =>
+      (btn.textContent || "").toUpperCase().includes("LOGIN TO DASHBOARD")
+    );
+    if (loginBtn) {
+      loginBtn.type = "button";
+      loginBtn.addEventListener("click", handleOwnerPinSubmit);
+    }
+
+    const form = loginBtn ? loginBtn.closest("form") : document.querySelector("form");
+    if (form) {
+      form.addEventListener("submit", handleOwnerPinSubmit);
+    }
+
+    if (sessionStorage.getItem(PIN_SESSION_KEY) === "1") {
+      unlockOwnerDashboard();
+    }
+  });
+})();
+</script>
 </body>
 </html>

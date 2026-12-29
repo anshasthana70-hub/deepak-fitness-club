@@ -142,21 +142,18 @@
 
     <!-- OWNER TAB -->
     <section id="tab-owner" class="hidden space-y-4">
-      <!-- SECURE FIREBASE AUTH GATE -->
+      <!-- PIN LOGIN GATE -->
       <div id="ownerLock" class="rounded-2xl bg-surface border border-white/10 p-6 max-w-md mx-auto text-center space-y-3">
         <h2 class="text-lg font-extrabold">OWNER LOGIN</h2>
-        <p class="text-xs text-zinc-400">Sign in with your authorized Firebase Owner email and password to manage the club.</p>
+        <p class="text-xs text-zinc-400">Enter your authorized Owner PIN to manage Deepak Fitness Club.</p>
         <form onsubmit="loginOwner(event)" class="space-y-2.5 text-left">
-          <input id="ownerEmailInput" type="email" autocomplete="email" required placeholder="Owner Email" class="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm outline-none focus:border-crimson" />
           <div class="relative">
-            <input id="ownerPasswordInput" type="password" autocomplete="current-password" required placeholder="Owner Password" class="w-full px-4 py-2.5 pr-16 rounded-xl bg-black/40 border border-white/15 text-sm outline-none focus:border-crimson" />
-            <button type="button" id="togglePwdBtn" onclick="togglePassword()" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold px-2 py-1 rounded-lg text-zinc-400 hover:text-white">Show</button>
+            <input id="ownerPinInput" type="password" inputmode="numeric" maxlength="6" required placeholder="Enter Owner PIN" class="w-full px-4 py-2.5 pr-16 rounded-xl bg-black/40 border border-white/15 text-sm outline-none focus:border-crimson tracking-widest text-center" />
+            <button type="button" id="togglePinBtn" onclick="togglePin()" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold px-2 py-1 rounded-lg text-zinc-400 hover:text-white">Show</button>
           </div>
-          <button id="ownerLoginBtn" type="submit" class="w-full py-2.5 rounded-xl bg-crimson hover:bg-rose-600 text-xs font-bold text-white disabled:opacity-60">LOGIN TO DASHBOARD</button>
+          <button id="ownerLoginBtn" type="submit" class="w-full py-2.5 rounded-xl bg-crimson hover:bg-rose-600 text-xs font-bold text-white">LOGIN TO DASHBOARD</button>
         </form>
-        <button type="button" onclick="resetOwnerPassword()" class="text-[11px] text-sky-400 hover:underline">Forgot password?</button>
         <div id="loginErr" class="text-xs text-rose-400 min-h-[16px]"></div>
-        <div id="loginInfo" class="text-xs text-emerald-400"></div>
       </div>
 
       <!-- OWNER DASHBOARD -->
@@ -165,7 +162,7 @@
           <div>
             <h2 class="text-lg font-extrabold">OWNER DASHBOARD</h2>
             <p id="ownerSyncStatus" class="text-xs text-zinc-400">Deepak Fitness Club • Initializing...</p>
-            <p id="ownerEmailLabel" class="text-[11px] text-emerald-400 mt-0.5"></p>
+            <p class="text-[11px] text-emerald-400 mt-0.5">Signed in via Owner PIN</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button onclick="openMemberModal()" class="px-3.5 py-2 rounded-xl bg-crimson text-xs font-bold text-white">+ ADD MEMBER</button>
@@ -236,7 +233,7 @@
 
           <div class="rounded-2xl bg-surface border border-white/10 p-4 space-y-2.5">
             <h3 class="text-sm font-extrabold">FIREBASE CLOUD CONFIG (pfc-agra)</h3>
-            <p class="text-[11px] text-zinc-400">Agar aapka purana Firebase config alag hai toh yahan paste karke save kar sakte ho — dono phone aur laptop mein same projectId &amp; appId rakhein.</p>
+            <p class="text-[11px] text-zinc-400">Agar aapka Firebase config alag hai toh yahan paste karke save kar sakte ho — dono phone aur laptop mein same projectId &amp; appId rakhein.</p>
             <textarea id="fbConfigBox" rows="5" placeholder='{"apiKey":"...","authDomain":"pfc-agra.firebaseapp.com","projectId":"pfc-agra","appId":"..."}' class="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-[11px] font-mono"></textarea>
             <button onclick="saveFirebaseConfig()" class="px-4 py-2 rounded-xl bg-amber-600 text-xs font-bold text-white">SAVE &amp; RECONNECT FIREBASE</button>
           </div>
@@ -284,11 +281,11 @@
 
   <!-- FIREBASE COMPAT SDKs -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <script>
-    const OWNER_UIDS = ["QIXDUxM4UNR3fojsIGOIdMP1V4j2", "VlbiA4TwZaULi3dx4v49ww9FMcE3"];
+    const OWNER_PIN = "86300";
+    const PIN_SESSION_KEY = "dfc_owner_unlocked_v1";
     const STORAGE_KEY = "dfc_state_v4";
     const FB_CONFIG_KEY = "dfc_firebase_cfg_v1";
     const CLUB_COLLECTION = "clubs";
@@ -309,6 +306,15 @@
       auditLogs: []
     };
 
+    const DEFAULT_FB_CONFIG = {
+      apiKey: "AIzaSyCPEV5_zHX1ezccL_iRTzsludfhTJzrQE8",
+      authDomain: "pfc-agra.firebaseapp.com",
+      projectId: "pfc-agra",
+      storageBucket: "pfc-agra.firebasestorage.app",
+      messagingSenderId: "551273409092",
+      appId: "1:551273409092:web:a16eac980cd0a98573aa11"
+    };
+
     function deepClone(obj) {
       return JSON.parse(JSON.stringify(obj));
     }
@@ -325,11 +331,7 @@
     let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || deepClone(DEFAULT_STATE);
     let currentFilter = "all";
     let db = null;
-    let auth = null;
-    let currentOwner = null;
     let unsubCloud = null;
-    let unsubAuth = null;
-    let cloudReady = false;
 
     function normPhone(p) {
       const digits = String(p || "").replace(/\D/g, "");
@@ -360,54 +362,36 @@
       }
     }
 
-    function isAuthorizedOwner(user) {
-      return !!(user && OWNER_UIDS.includes(user.uid));
+    function isOwnerUnlocked() {
+      return sessionStorage.getItem(PIN_SESSION_KEY) === "1";
     }
 
     function requireOwnerAuth() {
-      if (!auth || !isAuthorizedOwner(auth.currentUser)) {
-        showToast("Please login as authorized Owner first.", true);
-        updateOwnerUI(null);
+      if (!isOwnerUnlocked()) {
+        showToast("Please login with Owner PIN first.", true);
+        updateOwnerUI();
         return false;
       }
       return true;
     }
 
-    function updateOwnerUI(user) {
+    function updateOwnerUI() {
       const lockEl = document.getElementById("ownerLock");
       const panelEl = document.getElementById("ownerPanel");
-      const emailLbl = document.getElementById("ownerEmailLabel");
-      if (isAuthorizedOwner(user)) {
-        currentOwner = user;
+      if (isOwnerUnlocked()) {
         lockEl.classList.add("hidden");
         panelEl.classList.remove("hidden");
         document.getElementById("loginErr").textContent = "";
-        document.getElementById("loginInfo").textContent = "";
-        if (emailLbl) emailLbl.textContent = "Signed in as: " + (user.email || user.uid);
         renderAll();
       } else {
-        currentOwner = null;
         panelEl.classList.add("hidden");
         lockEl.classList.remove("hidden");
-        if (emailLbl) emailLbl.textContent = "";
       }
     }
 
-    function getAuthErrorMessage(err) {
-      const code = err?.code || "";
-      if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
-        return "Wrong email or password. Please check and try again.";
-      }
-      if (code === "auth/invalid-email") return "Please enter a valid email address.";
-      if (code === "auth/too-many-requests") return "Too many attempts. Please wait a few minutes and try again.";
-      if (code === "auth/unauthorized-domain") return "This domain is not authorized in Firebase Authentication.";
-      if (code === "auth/network-request-failed") return "Network error. Check your internet connection.";
-      return err?.message || "Login failed. Please try again.";
-    }
-
-    function togglePassword() {
-      const inp = document.getElementById("ownerPasswordInput");
-      const btn = document.getElementById("togglePwdBtn");
+    function togglePin() {
+      const inp = document.getElementById("ownerPinInput");
+      const btn = document.getElementById("togglePinBtn");
       if (inp.type === "password") {
         inp.type = "text";
         btn.textContent = "Hide";
@@ -417,84 +401,38 @@
       }
     }
 
-    async function loginOwner(e) {
+    function loginOwner(e) {
       if (e) e.preventDefault();
       const errEl = document.getElementById("loginErr");
-      const infoEl = document.getElementById("loginInfo");
-      const btn = document.getElementById("ownerLoginBtn");
+      const entered = (document.getElementById("ownerPinInput").value || "").trim();
       errEl.textContent = "";
-      infoEl.textContent = "";
 
-      if (!auth) {
-        errEl.textContent = "Firebase is not initialized yet. Please wait or refresh.";
-        return;
-      }
-
-      const email = document.getElementById("ownerEmailInput").value.trim();
-      const password = document.getElementById("ownerPasswordInput").value;
-      if (!email || !password) {
-        errEl.textContent = "Enter both Owner email and password.";
-        return;
-      }
-
-      btn.disabled = true;
-      btn.textContent = "SIGNING IN...";
-      try {
-        const cred = await auth.signInWithEmailAndPassword(email, password);
-        if (!isAuthorizedOwner(cred.user)) {
-          await auth.signOut();
-          errEl.textContent = "This account is not authorized as club owner.";
-          return;
-        }
-        document.getElementById("ownerPasswordInput").value = "";
+      if (entered === OWNER_PIN) {
+        sessionStorage.setItem(PIN_SESSION_KEY, "1");
+        document.getElementById("ownerPinInput").value = "";
+        updateOwnerUI();
         showToast("Owner login successful!");
-      } catch (err) {
-        errEl.textContent = getAuthErrorMessage(err);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "LOGIN TO DASHBOARD";
+      } else {
+        errEl.textContent = "Galat PIN. Sahi Owner PIN daalein.";
       }
     }
 
-    async function resetOwnerPassword() {
-      const errEl = document.getElementById("loginErr");
-      const infoEl = document.getElementById("loginInfo");
-      errEl.textContent = "";
-      infoEl.textContent = "";
-
-      if (!auth) {
-        errEl.textContent = "Firebase is not ready yet. Please refresh.";
-        return;
-      }
-      const email = document.getElementById("ownerEmailInput").value.trim();
-      if (!email) {
-        errEl.textContent = "Enter your Owner Email above first, then tap Forgot password.";
-        return;
-      }
-      try {
-        await auth.sendPasswordResetEmail(email);
-        infoEl.textContent = "Password reset link sent to your email (check spam folder too).";
-      } catch (err) {
-        errEl.textContent = getAuthErrorMessage(err);
-      }
-    }
-
-    async function logoutOwner() {
-      try {
-        if (auth) await auth.signOut();
-        document.getElementById("ownerPasswordInput").value = "";
-        showToast("Logged out securely.");
-      } catch (err) {
-        showToast("Logout error: " + (err.message || err.code), true);
-      }
+    function logoutOwner() {
+      sessionStorage.removeItem(PIN_SESSION_KEY);
+      document.getElementById("ownerPinInput").value = "";
+      updateOwnerUI();
+      showToast("Logged out securely.");
     }
 
     function getSavedFbConfig() {
       try {
         const raw = localStorage.getItem(FB_CONFIG_KEY);
-        if (raw) return JSON.parse(raw);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.projectId) return parsed;
+        }
       } catch (e) {}
-      return { apiKey: "AIzaSyCPEV5_zHXlezccL_iRTznludfhTJzrQE8", authDomain: "pfc-agra.firebaseapp.com", projectId: "pfc-agra", storageBucket: "pfc-agra.firebasestorage.app", messagingSenderId: "551273409092", appId: "1:551273409092:web:a16eac980cd0a98573aa11", measurementId: "G-39TGWB2YMC" };
+      return DEFAULT_FB_CONFIG;
     }
 
     function saveFirebaseConfig() {
@@ -516,32 +454,19 @@
       const box = document.getElementById("fbConfigBox");
       if (box && cfg) box.value = JSON.stringify(cfg, null, 2);
 
-      if (!cfg) {
-        setSyncStatus("local", "Local Mode (Add Firebase Config)");
+      if (typeof firebase === "undefined" || !firebase.apps) {
+        setSyncStatus("local", "Local Mode");
         return;
       }
+
       try {
         if (unsubCloud) { unsubCloud(); unsubCloud = null; }
-        if (unsubAuth) { unsubAuth(); unsubAuth = null; }
-
         const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg);
-        auth = firebase.auth(app);
         db = firebase.firestore(app);
-
-        unsubAuth = auth.onAuthStateChanged(async (user) => {
-          if (user && !isAuthorizedOwner(user)) {
-            await auth.signOut();
-            updateOwnerUI(null);
-            document.getElementById("loginErr").textContent = "This account is not authorized as club owner.";
-            return;
-          }
-          updateOwnerUI(user);
-        });
 
         const docRef = db.collection(CLUB_COLLECTION).doc(CLUB_DOC_ID);
         unsubCloud = docRef.onSnapshot((snap) => {
-          cloudReady = true;
-          setSyncStatus("live", "Firebase Live");
+          setSyncStatus("live", "Firebase Live (PIN)");
           if (snap.exists) {
             const data = snap.data();
             state = {
@@ -553,13 +478,12 @@
             renderAll();
           }
         }, (err) => {
-          cloudReady = false;
-          setSyncStatus("err", "Sync Error: " + (err.code || "permission"));
-          console.error("Firestore onSnapshot error:", err);
+          setSyncStatus("err", "Sync: " + (err.code || "permission"));
+          console.warn("Firestore onSnapshot error:", err);
         });
       } catch (e) {
-        setSyncStatus("err", "Firebase Init Failed");
-        console.error(e);
+        setSyncStatus("err", "Local Mode");
+        console.warn("Firebase init error:", e);
       }
     }
 
@@ -574,11 +498,10 @@
         state.auditLogs = state.auditLogs.slice(0, 100);
       }
 
-      if (!db) {
-        showToast("Firebase not connected. Changes were not saved to cloud.", true);
-        if (prevState) { state = prevState; renderAll(); }
-        return false;
-      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      renderAll();
+
+      if (!db) return true;
 
       try {
         await db.collection(CLUB_COLLECTION).doc(CLUB_DOC_ID).set({
@@ -587,18 +510,11 @@
           auditLogs: state.auditLogs,
           updatedAt: new Date().toISOString()
         }, { merge: true });
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        renderAll();
         return true;
       } catch (e) {
-        if (prevState) {
-          state = prevState;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-          renderAll();
-        }
-        showToast("Cloud save failed: " + (e.code || e.message), true);
-        console.error(e);
-        return false;
+        showToast("Saved locally (Cloud sync error: " + (e.code || e.message) + ")", true);
+        console.warn("Firestore save error:", e);
+        return true;
       }
     }
 
@@ -940,175 +856,8 @@
     }
 
     renderAll();
-
-  const OWNER_PIN = "86300";
-  const PIN_SESSION_KEY = "dfc_owner_unlocked_v1";
-  const CONFIG_STORAGE_KEY = "dfc_fb_config_v3";
-
-  const DEFAULT_FB_CONFIG = {
-    apiKey: "AIzaSyCPEV5_zHX1ezccL_iRTzsludfhTJzrQE8",
-    authDomain: "pfc-agra.firebaseapp.com",
-    projectId: "pfc-agra",
-    storageBucket: "pfc-agra.firebasestorage.app",
-    messagingSenderId: "551273409092",
-    appId: "1:551273409092:web:a16eac980cd0a98573aa11"
-  };
-
-  let dbInstance = null;
-
-  function getActiveFbConfig() {
-    try {
-      const saved = localStorage.getItem(CONFIG_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed.projectId) return parsed;
-      }
-    } catch (_) {}
-    return DEFAULT_FB_CONFIG;
-  }
-
-  function initFirestoreSync() {
-    try {
-      if (typeof firebase === "undefined" || !firebase.apps) return null;
-      const cfg = getActiveFbConfig();
-      const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg);
-      dbInstance = app.firestore ? app.firestore() : null;
-      if (dbInstance) {
-        const badge = document.querySelector("[data-fb-status]") ||
-          Array.from(document.querySelectorAll("span,div,button")).find(el =>
-            (el.textContent || "").includes("Firebase Live")
-          );
-        if (badge) badge.textContent = "Firebase Live (PIN)";
-      }
-      return dbInstance;
-    } catch (err) {
-      console.warn("Firestore init skipped:", err);
-      return null;
-    }
-  }
-
-  function showOwnerError(msg) {
-    let errEl = document.getElementById("ownerPinError");
-    if (!errEl) {
-      const form = document.querySelector("#ownerLoginForm, form") || document.body;
-      errEl = document.createElement("p");
-      errEl.id = "ownerPinError";
-      errEl.className = "mt-3 text-sm text-rose-400 font-medium";
-      form.appendChild(errEl);
-    }
-    errEl.textContent = msg;
-  }
-
-  function unlockOwnerDashboard() {
-    sessionStorage.setItem(PIN_SESSION_KEY, "1");
-    const errEl = document.getElementById("ownerPinError");
-    if (errEl) errEl.textContent = "";
-
-    const loginBox =
-      document.getElementById("ownerLoginCard") ||
-      document.getElementById("ownerLoginSection") ||
-      document.querySelector("[data-owner-login]");
-    if (loginBox) loginBox.classList.add("hidden");
-
-    const dash =
-      document.getElementById("ownerDashboard") ||
-      document.getElementById("ownerPanel") ||
-      document.querySelector("[data-owner-dashboard]");
-    if (dash) dash.classList.remove("hidden");
-
-    if (typeof window.renderOwnerDashboard === "function") {
-      window.renderOwnerDashboard();
-    }
-    initFirestoreSync();
-  }
-
-  function convertOwnerLoginUIToPin() {
-    // Purani email/password inputs ko PIN input mein badalna
-    const emailInput = document.querySelector(
-      'input[type="email"], input[name*="email" i], input[placeholder*="email" i]'
-    );
-    const passInput = document.querySelector(
-      'input[type="password"], input[name*="password" i], input[id*="pin" i]'
-    );
-
-    if (emailInput) {
-      const wrapper = emailInput.closest("label, div") || emailInput;
-      wrapper.style.display = "none";
-      emailInput.removeAttribute("required");
-    }
-
-    if (passInput) {
-      passInput.type = "password";
-      passInput.inputMode = "numeric";
-      passInput.maxLength = 6;
-      passInput.placeholder = "Enter Owner PIN (86300)";
-      passInput.value = "";
-      passInput.removeAttribute("required");
-    }
-
-    // "Forgot password?" link chhupana
-    Array.from(document.querySelectorAll("a, button")).forEach(el => {
-      const txt = (el.textContent || "").trim().toLowerCase();
-      if (txt.includes("forgot password")) {
-        el.style.display = "none";
-      }
-    });
-
-    // Heading / helper text update
-    Array.from(document.querySelectorAll("p, span")).forEach(el => {
-      const txt = (el.textContent || "").toLowerCase();
-      if (txt.includes("firebase owner email")) {
-        el.textContent = "Enter your authorized Owner PIN to manage Deepak Fitness Club.";
-      }
-    });
-  }
-
-  function handleOwnerPinSubmit(event) {
-    if (event) event.preventDefault();
-    const pinInput = document.querySelector(
-      'input[id*="pin" i], input[type="password"], input[name*="pin" i]'
-    );
-    const entered = (pinInput ? pinInput.value : "").trim();
-
-    if (entered === OWNER_PIN) {
-      unlockOwnerDashboard();
-    } else {
-      showOwnerError("Galat PIN. Sahi Owner PIN daalein.");
-    }
-    return false;
-  }
-
-  // Global helper override taaki purana auth handler call na ho
-  window.ownerLogin = handleOwnerPinSubmit;
-  window.handleOwnerLogin = handleOwnerPinSubmit;
-  window.saveFbConfigOverride = function (jsonText) {
-    const parsed = JSON.parse(jsonText);
-    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(parsed));
-    initFirestoreSync();
-  };
-
-  document.addEventListener("DOMContentLoaded", () => {
-    convertOwnerLoginUIToPin();
-    initFirestoreSync();
-
-    const loginBtn = Array.from(document.querySelectorAll("button")).find(btn =>
-      (btn.textContent || "").toUpperCase().includes("LOGIN TO DASHBOARD")
-    );
-    if (loginBtn) {
-      loginBtn.type = "button";
-      loginBtn.addEventListener("click", handleOwnerPinSubmit);
-    }
-
-    const form = loginBtn ? loginBtn.closest("form") : document.querySelector("form");
-    if (form) {
-      form.addEventListener("submit", handleOwnerPinSubmit);
-    }
-
-    if (sessionStorage.getItem(PIN_SESSION_KEY) === "1") {
-      unlockOwnerDashboard();
-    }
-  });
-})();
-</script>
+    updateOwnerUI();
+    initFirebase();
+  </script>
 </body>
 </html>

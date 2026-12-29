@@ -1,0 +1,9 @@
+{
+  "name": "Deepak Fitness Club",
+  "short_name": "Deepak Fitness",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0f0f12",
+  "theme_color": "#e11d48",
+  "icons": []
+}

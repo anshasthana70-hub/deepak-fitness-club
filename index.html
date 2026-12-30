@@ -23,6 +23,7 @@
     body { background: #0f0f12; color: #f4f4f5; }
     .tab-btn.active { background: #e11d48; color: #fff; }
     .chip.active { background: #e11d48; color: #fff; border-color: #e11d48; }
+    /* Compact UI polish to avoid Netlify embed overflow */
     header { max-width: 100%; overflow-x: hidden; }
     .url-safe { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   </style>
@@ -142,18 +143,13 @@
 
     <!-- OWNER TAB -->
     <section id="tab-owner" class="hidden space-y-4">
-      <!-- PIN LOGIN GATE -->
+      <!-- PIN GATE -->
       <div id="ownerLock" class="rounded-2xl bg-surface border border-white/10 p-6 max-w-md mx-auto text-center space-y-3">
         <h2 class="text-lg font-extrabold">OWNER LOGIN</h2>
-        <p class="text-xs text-zinc-400">Enter your authorized Owner PIN to manage Deepak Fitness Club.</p>
-        <form onsubmit="loginOwner(event)" class="space-y-2.5 text-left">
-          <div class="relative">
-            <input id="ownerPinInput" type="password" inputmode="numeric" maxlength="6" required placeholder="Enter Owner PIN" class="w-full px-4 py-2.5 pr-16 rounded-xl bg-black/40 border border-white/15 text-sm outline-none focus:border-crimson tracking-widest text-center" />
-            <button type="button" id="togglePinBtn" onclick="togglePin()" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold px-2 py-1 rounded-lg text-zinc-400 hover:text-white">Show</button>
-          </div>
-          <button id="ownerLoginBtn" type="submit" class="w-full py-2.5 rounded-xl bg-crimson hover:bg-rose-600 text-xs font-bold text-white">LOGIN TO DASHBOARD</button>
-        </form>
-        <div id="loginErr" class="text-xs text-rose-400 min-h-[16px]"></div>
+        <p class="text-xs text-zinc-400">Enter 5-digit Owner PIN to unlock dashboard.</p>
+        <input id="ownerPinInput" type="password" inputmode="numeric" maxlength="10" placeholder="Enter PIN" class="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-center text-sm tracking-widest" />
+        <button onclick="unlockOwner()" class="w-full py-2.5 rounded-xl bg-crimson hover:bg-rose-600 text-xs font-bold text-white">UNLOCK DASHBOARD</button>
+        <div id="pinErr" class="text-xs text-rose-400"></div>
       </div>
 
       <!-- OWNER DASHBOARD -->
@@ -162,11 +158,10 @@
           <div>
             <h2 class="text-lg font-extrabold">OWNER DASHBOARD</h2>
             <p id="ownerSyncStatus" class="text-xs text-zinc-400">Deepak Fitness Club • Initializing...</p>
-            <p class="text-[11px] text-emerald-400 mt-0.5">Signed in via Owner PIN</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button onclick="openMemberModal()" class="px-3.5 py-2 rounded-xl bg-crimson text-xs font-bold text-white">+ ADD MEMBER</button>
-            <button onclick="logoutOwner()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/15 text-xs font-bold">LOGOUT</button>
+            <button onclick="lockOwner()" class="px-3.5 py-2 rounded-xl bg-zinc-800 border border-white/15 text-xs font-bold">LOCK</button>
           </div>
         </div>
 
@@ -233,7 +228,7 @@
 
           <div class="rounded-2xl bg-surface border border-white/10 p-4 space-y-2.5">
             <h3 class="text-sm font-extrabold">FIREBASE CLOUD CONFIG (pfc-agra)</h3>
-            <p class="text-[11px] text-zinc-400">Agar aapka Firebase config alag hai toh yahan paste karke save kar sakte ho — dono phone aur laptop mein same projectId &amp; appId rakhein.</p>
+            <p class="text-[11px] text-zinc-400">Agar aapka purana Firebase config alag hai toh yahan paste karke save kar sakte ho — dono phone aur laptop mein same projectId &amp; appId rakhein.</p>
             <textarea id="fbConfigBox" rows="5" placeholder='{"apiKey":"...","authDomain":"pfc-agra.firebaseapp.com","projectId":"pfc-agra","appId":"..."}' class="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-[11px] font-mono"></textarea>
             <button onclick="saveFirebaseConfig()" class="px-4 py-2 rounded-xl bg-amber-600 text-xs font-bold text-white">SAVE &amp; RECONNECT FIREBASE</button>
           </div>
@@ -285,9 +280,9 @@
 
   <script>
     const OWNER_PIN = "86300";
-    const PIN_SESSION_KEY = "dfc_owner_unlocked_v1";
     const STORAGE_KEY = "dfc_state_v4";
     const FB_CONFIG_KEY = "dfc_firebase_cfg_v1";
+    // Shared Firestore collection & document path so EVERY device reads/writes the exact same record
     const CLUB_COLLECTION = "clubs";
     const CLUB_DOC_ID = "deepak-fitness-club";
 
@@ -306,32 +301,11 @@
       auditLogs: []
     };
 
-    const DEFAULT_FB_CONFIG = {
-      apiKey: "AIzaSyCPEV5_zHX1ezccL_iRTzsludfhTJzrQE8",
-      authDomain: "pfc-agra.firebaseapp.com",
-      projectId: "pfc-agra",
-      storageBucket: "pfc-agra.firebasestorage.app",
-      messagingSenderId: "551273409092",
-      appId: "1:551273409092:web:a16eac980cd0a98573aa11"
-    };
-
-    function deepClone(obj) {
-      return JSON.parse(JSON.stringify(obj));
-    }
-
-    function esc(str) {
-      return String(str ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-    }
-
-    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || deepClone(DEFAULT_STATE);
+    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || structuredClone(DEFAULT_STATE);
     let currentFilter = "all";
     let db = null;
     let unsubCloud = null;
+    let cloudReady = false;
 
     function normPhone(p) {
       const digits = String(p || "").replace(/\D/g, "");
@@ -342,7 +316,7 @@
       const el = document.getElementById("toast");
       el.textContent = msg;
       el.className = "fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl text-white text-xs font-bold shadow-lg " + (isErr ? "bg-rose-600" : "bg-emerald-600");
-      setTimeout(() => el.classList.add("hidden"), 3200);
+      setTimeout(() => el.classList.add("hidden"), 2800);
     }
 
     function setSyncStatus(mode, label) {
@@ -362,81 +336,15 @@
       }
     }
 
-    function isOwnerUnlocked() {
-      return sessionStorage.getItem(PIN_SESSION_KEY) === "1";
-    }
-
-    function requireOwnerAuth() {
-      if (!isOwnerUnlocked()) {
-        showToast("Please login with Owner PIN first.", true);
-        updateOwnerUI();
-        return false;
-      }
-      return true;
-    }
-
-    function updateOwnerUI() {
-      const lockEl = document.getElementById("ownerLock");
-      const panelEl = document.getElementById("ownerPanel");
-      if (isOwnerUnlocked()) {
-        lockEl.classList.add("hidden");
-        panelEl.classList.remove("hidden");
-        document.getElementById("loginErr").textContent = "";
-        renderAll();
-      } else {
-        panelEl.classList.add("hidden");
-        lockEl.classList.remove("hidden");
-      }
-    }
-
-    function togglePin() {
-      const inp = document.getElementById("ownerPinInput");
-      const btn = document.getElementById("togglePinBtn");
-      if (inp.type === "password") {
-        inp.type = "text";
-        btn.textContent = "Hide";
-      } else {
-        inp.type = "password";
-        btn.textContent = "Show";
-      }
-    }
-
-    function loginOwner(e) {
-      if (e) e.preventDefault();
-      const errEl = document.getElementById("loginErr");
-      const entered = (document.getElementById("ownerPinInput").value || "").trim();
-      errEl.textContent = "";
-
-      if (entered === OWNER_PIN) {
-        sessionStorage.setItem(PIN_SESSION_KEY, "1");
-        document.getElementById("ownerPinInput").value = "";
-        updateOwnerUI();
-        showToast("Owner login successful!");
-      } else {
-        errEl.textContent = "Galat PIN. Sahi Owner PIN daalein.";
-      }
-    }
-
-    function logoutOwner() {
-      sessionStorage.removeItem(PIN_SESSION_KEY);
-      document.getElementById("ownerPinInput").value = "";
-      updateOwnerUI();
-      showToast("Logged out securely.");
-    }
-
     function getSavedFbConfig() {
       try {
         const raw = localStorage.getItem(FB_CONFIG_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.projectId) return parsed;
-        }
+        if (raw) return JSON.parse(raw);
       } catch (e) {}
-      return DEFAULT_FB_CONFIG;
+      return null;
     }
 
     function saveFirebaseConfig() {
-      if (!requireOwnerAuth()) return;
       const raw = document.getElementById("fbConfigBox").value.trim();
       try {
         const parsed = JSON.parse(raw);
@@ -454,19 +362,19 @@
       const box = document.getElementById("fbConfigBox");
       if (box && cfg) box.value = JSON.stringify(cfg, null, 2);
 
-      if (typeof firebase === "undefined" || !firebase.apps) {
-        setSyncStatus("local", "Local Mode");
+      if (!cfg) {
+        setSyncStatus("local", "Local Mode (Add Firebase Config)");
         return;
       }
-
       try {
         if (unsubCloud) { unsubCloud(); unsubCloud = null; }
         const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg);
         db = firebase.firestore(app);
-
         const docRef = db.collection(CLUB_COLLECTION).doc(CLUB_DOC_ID);
+
         unsubCloud = docRef.onSnapshot((snap) => {
-          setSyncStatus("live", "Firebase Live (PIN)");
+          cloudReady = true;
+          setSyncStatus("live", "Firebase Live");
           if (snap.exists) {
             const data = snap.data();
             state = {
@@ -478,43 +386,36 @@
             renderAll();
           }
         }, (err) => {
-          setSyncStatus("err", "Sync: " + (err.code || "permission"));
-          console.warn("Firestore onSnapshot error:", err);
+          cloudReady = false;
+          setSyncStatus("err", "Sync Error: " + (err.code || "permission"));
+          console.error("Firestore onSnapshot error:", err);
         });
       } catch (e) {
-        setSyncStatus("err", "Local Mode");
-        console.warn("Firebase init error:", e);
+        setSyncStatus("err", "Firebase Init Failed");
+        console.error(e);
       }
     }
 
-    async function persistState(actionLabel, detail, prevState) {
-      if (!requireOwnerAuth()) {
-        if (prevState) { state = prevState; renderAll(); }
-        return false;
-      }
-
+    async function persistState(actionLabel, detail) {
       if (actionLabel) {
         state.auditLogs.unshift({ ts: new Date().toLocaleString("en-IN"), action: actionLabel, detail: detail || "" });
         state.auditLogs = state.auditLogs.slice(0, 100);
       }
-
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       renderAll();
 
-      if (!db) return true;
-
-      try {
-        await db.collection(CLUB_COLLECTION).doc(CLUB_DOC_ID).set({
-          settings: state.settings,
-          members: state.members,
-          auditLogs: state.auditLogs,
-          updatedAt: new Date().toISOString()
-        }, { merge: true });
-        return true;
-      } catch (e) {
-        showToast("Saved locally (Cloud sync error: " + (e.code || e.message) + ")", true);
-        console.warn("Firestore save error:", e);
-        return true;
+      if (db && cloudReady) {
+        try {
+          await db.collection(CLUB_COLLECTION).doc(CLUB_DOC_ID).set({
+            settings: state.settings,
+            members: state.members,
+            auditLogs: state.auditLogs,
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+        } catch (e) {
+          showToast("Cloud save failed: " + (e.code || e.message), true);
+          console.error(e);
+        }
       }
     }
 
@@ -539,6 +440,24 @@
       if (name === "settings") fillSettingsForm();
       if (name === "whatsapp") renderWhatsApp();
       if (name === "logs") renderLogs();
+    }
+
+    function unlockOwner() {
+      const val = document.getElementById("ownerPinInput").value.trim();
+      if (val === OWNER_PIN) {
+        document.getElementById("ownerLock").classList.add("hidden");
+        document.getElementById("ownerPanel").classList.remove("hidden");
+        document.getElementById("pinErr").textContent = "";
+        renderAll();
+      } else {
+        document.getElementById("pinErr").textContent = "Wrong PIN. Please try again.";
+      }
+    }
+
+    function lockOwner() {
+      document.getElementById("ownerPanel").classList.add("hidden");
+      document.getElementById("ownerLock").classList.remove("hidden");
+      document.getElementById("ownerPinInput").value = "";
     }
 
     function toggleLang() {
@@ -602,29 +521,28 @@
             ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">${dl}D LEFT</span>`
             : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">${dl}D LEFT</span>`);
         const phone = normPhone(m.phone);
-        const safeId = esc(m.id);
         const waMsg = encodeURIComponent(`Namaste ${m.name}, Deepak Fitness Club (Fatehabad, Agra) se reminder: aapki membership ${m.expiryDate} ko expire ho rahi hai. Renew karne ke liye sampark karein.`);
         return `
           <div class="rounded-2xl bg-surface border border-white/10 p-3.5 space-y-2">
             <div class="flex items-start justify-between gap-2">
               <div>
-                <div class="font-bold text-sm text-white">${esc(m.name)}</div>
-                <div class="text-xs text-sky-400 font-medium">☎ ${esc(phone)}</div>
+                <div class="font-bold text-sm text-white">${m.name}</div>
+                <div class="text-xs text-sky-400 font-medium">☎ ${phone}</div>
               </div>
               ${badge}
             </div>
             <div class="grid grid-cols-2 gap-1 text-[11px] text-zinc-300">
-              <div>Batch: <span class="font-semibold">${esc(m.batch)}</span></div>
-              <div>Fee: <span class="font-semibold">₹${esc(m.fee)}</span></div>
-              <div>Join: <span class="font-semibold">${esc(m.joinDate)}</span></div>
-              <div>Exp: <span class="font-semibold">${esc(m.expiryDate)}</span></div>
+              <div>Batch: <span class="font-semibold">${m.batch}</span></div>
+              <div>Fee: <span class="font-semibold">₹${m.fee}</span></div>
+              <div>Join: <span class="font-semibold">${m.joinDate}</span></div>
+              <div>Exp: <span class="font-semibold">${m.expiryDate}</span></div>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-1">
-              <button onclick="renewMember('${safeId}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-[11px] font-bold text-white">+1 Mo</button>
-              <a href="tel:${esc(phone)}" class="px-2.5 py-1 rounded-lg bg-sky-600 text-[11px] font-bold text-white">Call</a>
-              <a href="https://wa.me/91${esc(phone)}?text=${waMsg}" target="_blank" class="px-2.5 py-1 rounded-lg bg-green-600 text-[11px] font-bold text-white">WA</a>
-              <button onclick="openMemberModal('${safeId}')" class="px-2.5 py-1 rounded-lg bg-zinc-700 text-[11px] font-bold text-white">Edit</button>
-              <button onclick="deleteMember('${safeId}')" class="px-2.5 py-1 rounded-lg bg-rose-700/80 text-[11px] font-bold text-white">×</button>
+              <button onclick="renewMember('${m.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-[11px] font-bold text-white">+1 Mo</button>
+              <a href="tel:${phone}" class="px-2.5 py-1 rounded-lg bg-sky-600 text-[11px] font-bold text-white">Call</a>
+              <a href="https://wa.me/91${phone}?text=${waMsg}" target="_blank" class="px-2.5 py-1 rounded-lg bg-green-600 text-[11px] font-bold text-white">WA</a>
+              <button onclick="openMemberModal('${m.id}')" class="px-2.5 py-1 rounded-lg bg-zinc-700 text-[11px] font-bold text-white">Edit</button>
+              <button onclick="deleteMember('${m.id}')" class="px-2.5 py-1 rounded-lg bg-rose-700/80 text-[11px] font-bold text-white">×</button>
             </div>
           </div>`;
       }).join("");
@@ -642,8 +560,8 @@
         const phone = normPhone(m.phone);
         const msg = encodeURIComponent(`Namaste ${m.name}, Deepak Fitness Club ki taraf se reminder: aapki membership ${dl < 0 ? 'expire ho chuki hai' : dl + ' din mein expire hone wali hai'} (${m.expiryDate}).`);
         return `<div class="rounded-xl bg-surface border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
-          <div><div class="font-bold">${esc(m.name)}</div><div class="text-zinc-400">${esc(phone)} • Exp: ${esc(m.expiryDate)}</div></div>
-          <a href="https://wa.me/91${esc(phone)}?text=${msg}" target="_blank" class="px-3 py-1.5 rounded-lg bg-green-600 font-bold text-white">Send WA</a>
+          <div><div class="font-bold">${m.name}</div><div class="text-zinc-400">${phone} • Exp: ${m.expiryDate}</div></div>
+          <a href="https://wa.me/91${phone}?text=${msg}" target="_blank" class="px-3 py-1.5 rounded-lg bg-green-600 font-bold text-white">Send WA</a>
         </div>`;
       }).join("");
     }
@@ -656,13 +574,12 @@
       }
       box.innerHTML = state.auditLogs.map(l => `
         <div class="rounded-lg bg-surface border border-white/10 px-3 py-2 flex justify-between gap-2">
-          <div><span class="font-bold text-rose-400">${esc(l.action)}</span> ${esc(l.detail)}</div>
-          <div class="text-zinc-500 whitespace-nowrap">${esc(l.ts)}</div>
+          <div><span class="font-bold text-rose-400">${l.action}</span> ${l.detail}</div>
+          <div class="text-zinc-500 whitespace-nowrap">${l.ts}</div>
         </div>`).join("");
     }
 
     function openMemberModal(id = "") {
-      if (!requireOwnerAuth()) return;
       document.getElementById("editId").value = id;
       const m = state.members.find(x => x.id === id);
       document.getElementById("modalTitle").textContent = m ? "EDIT MEMBER" : "ADD MEMBER";
@@ -682,8 +599,7 @@
       document.getElementById("memberModal").classList.add("hidden");
     }
 
-    async function saveMember() {
-      if (!requireOwnerAuth()) return;
+    function saveMember() {
       const id = document.getElementById("editId").value;
       const name = document.getElementById("mName").value.trim();
       const phone = normPhone(document.getElementById("mPhone").value);
@@ -696,43 +612,35 @@
         showToast("Enter valid name and 10-digit phone.", true);
         return;
       }
-      const prevState = deepClone(state);
-      let ok = false;
       if (id) {
         const idx = state.members.findIndex(x => x.id === id);
         if (idx >= 0) state.members[idx] = { ...state.members[idx], name, phone, joinDate, expiryDate, fee, batch, plan };
-        ok = await persistState("EDIT", `Updated ${name} (${phone})`, prevState);
+        persistState("EDIT", `Updated ${name} (${phone})`);
       } else {
         state.members.push({ id: "m_" + Date.now(), name, phone, joinDate, expiryDate, fee, batch, plan, streak: 0, lastCheckin: "" });
-        ok = await persistState("ADD", `Added ${name} (${phone})`, prevState);
+        persistState("ADD", `Added ${name} (${phone})`);
       }
-      if (ok) {
-        closeMemberModal();
-        showToast("Member saved & synced!");
-      }
+      closeMemberModal();
+      showToast("Member saved & synced!");
     }
 
-    async function renewMember(id) {
-      if (!requireOwnerAuth()) return;
-      const prevState = deepClone(state);
+    function renewMember(id) {
       const m = state.members.find(x => x.id === id);
       if (!m) return;
       const d = new Date(m.expiryDate + "T00:00:00");
       d.setDate(d.getDate() + 30);
       m.expiryDate = d.toISOString().slice(0, 10);
-      const ok = await persistState("RENEW", `Renewed ${m.name} to ${m.expiryDate}`, prevState);
-      if (ok) showToast(`${m.name} renewed +1 month!`);
+      persistState("RENEW", `Renewed ${m.name} to ${m.expiryDate}`);
+      showToast(`${m.name} renewed +1 month!`);
     }
 
-    async function deleteMember(id) {
-      if (!requireOwnerAuth()) return;
+    function deleteMember(id) {
       const m = state.members.find(x => x.id === id);
       if (!m) return;
       if (!confirm(`Delete ${m.name}?`)) return;
-      const prevState = deepClone(state);
       state.members = state.members.filter(x => x.id !== id);
-      const ok = await persistState("DELETE", `Deleted ${m.name} (${normPhone(m.phone)})`, prevState);
-      if (ok) showToast("Member deleted.");
+      persistState("DELETE", `Deleted ${m.name} (${normPhone(m.phone)})`);
+      showToast("Member deleted.");
     }
 
     function fillSettingsForm() {
@@ -747,9 +655,7 @@
       document.getElementById("setNotice").value = s.notice;
     }
 
-    async function saveSettings() {
-      if (!requireOwnerAuth()) return;
-      const prevState = deepClone(state);
+    function saveSettings() {
       state.settings = {
         morningTime: document.getElementById("setMorning").value.trim(),
         eveningTime: document.getElementById("setEvening").value.trim(),
@@ -760,8 +666,8 @@
         feeYearly: Number(document.getElementById("setFeeY").value || 3600),
         notice: document.getElementById("setNotice").value.trim()
       };
-      const ok = await persistState("SETTINGS", "Updated club settings & fees", prevState);
-      if (ok) showToast("Settings saved & synced!");
+      persistState("SETTINGS", "Updated club settings & fees");
+      showToast("Settings saved & synced!");
     }
 
     function lookupMember() {
@@ -776,16 +682,16 @@
       box.innerHTML = `
         <div class="rounded-2xl bg-black/40 border border-white/15 p-4 space-y-2 text-xs">
           <div class="flex justify-between items-center">
-            <div class="text-base font-extrabold text-white">${esc(m.name)}</div>
+            <div class="text-base font-extrabold text-white">${m.name}</div>
             <span class="px-2.5 py-0.5 rounded-full font-bold ${dl < 0 ? 'bg-rose-600' : 'bg-emerald-600'}">${dl < 0 ? 'EXPIRED' : dl + 'D LEFT'}</span>
           </div>
-          <div class="text-sky-400">☎ ${esc(normPhone(m.phone))}</div>
+          <div class="text-sky-400">☎ ${normPhone(m.phone)}</div>
           <div class="grid grid-cols-2 gap-1.5 pt-1 text-zinc-300">
-            <div>Batch: <b>${esc(m.batch)}</b></div>
-            <div>Fee: <b>₹${esc(m.fee)}</b></div>
-            <div>Join: <b>${esc(m.joinDate)}</b></div>
-            <div>Expiry: <b>${esc(m.expiryDate)}</b></div>
-            <div class="col-span-2">Plan: <b>${esc(m.plan || 'Muscle Gain (PPL)')}</b></div>
+            <div>Batch: <b>${m.batch}</b></div>
+            <div>Fee: <b>₹${m.fee}</b></div>
+            <div>Join: <b>${m.joinDate}</b></div>
+            <div>Expiry: <b>${m.expiryDate}</b></div>
+            <div class="col-span-2">Plan: <b>${m.plan || 'Muscle Gain (PPL)'}</b></div>
           </div>
         </div>`;
     }
@@ -824,25 +730,21 @@
     }
 
     function importJSON(e) {
-      if (!requireOwnerAuth()) { e.target.value = ""; return; }
       const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = async () => {
+      reader.onload = () => {
         try {
           const data = JSON.parse(reader.result);
-          const prevState = deepClone(state);
           state = {
             settings: Object.assign({}, DEFAULT_STATE.settings, data.settings || {}),
             members: Array.isArray(data.members) ? data.members : [],
             auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs : []
           };
-          const ok = await persistState("IMPORT", `Imported ${state.members.length} members from JSON`, prevState);
-          if (ok) showToast(`Backup imported (${state.members.length} members)!`);
+          persistState("IMPORT", `Imported ${state.members.length} members from JSON`);
+          showToast(`Backup imported (${state.members.length} members)!`);
         } catch (err) {
           showToast("Invalid JSON backup file.", true);
-        } finally {
-          e.target.value = "";
         }
       };
       reader.readAsText(file);
@@ -856,7 +758,6 @@
     }
 
     renderAll();
-    updateOwnerUI();
     initFirebase();
   </script>
 </body>

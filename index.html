@@ -23,7 +23,6 @@
     body { background: #0f0f12; color: #f4f4f5; }
     .tab-btn.active { background: #e11d48; color: #fff; }
     .chip.active { background: #e11d48; color: #fff; border-color: #e11d48; }
-    /* Compact UI polish to avoid Netlify embed overflow */
     header { max-width: 100%; overflow-x: hidden; }
     .url-safe { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   </style>
@@ -143,13 +142,21 @@
 
     <!-- OWNER TAB -->
     <section id="tab-owner" class="hidden space-y-4">
-      <!-- PIN GATE -->
+      <!-- SECURE FIREBASE AUTH GATE -->
       <div id="ownerLock" class="rounded-2xl bg-surface border border-white/10 p-6 max-w-md mx-auto text-center space-y-3">
         <h2 class="text-lg font-extrabold">OWNER LOGIN</h2>
-        <p class="text-xs text-zinc-400">Enter 5-digit Owner PIN to unlock dashboard.</p>
-        <input id="ownerPinInput" type="password" inputmode="numeric" maxlength="10" placeholder="Enter PIN" class="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-center text-sm tracking-widest" />
-        <button onclick="unlockOwner()" class="w-full py-2.5 rounded-xl bg-crimson hover:bg-rose-600 text-xs font-bold text-white">UNLOCK DASHBOARD</button>
-        <div id="pinErr" class="text-xs text-rose-400"></div>
+        <p class="text-xs text-zinc-400">Sign in with your authorized Firebase Owner email and password to manage the club.</p>
+        <form onsubmit="loginOwner(event)" class="space-y-2.5 text-left">
+          <input id="ownerEmailInput" type="email" autocomplete="email" required placeholder="Owner Email" class="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/15 text-sm outline-none focus:border-crimson" />
+          <div class="relative">
+            <input id="ownerPasswordInput" type="password" autocomplete="current-password" required placeholder="Owner Password" class="w-full px-4 py-2.5 pr-16 rounded-xl bg-black/40 border border-white/15 text-sm outline-none focus:border-crimson" />
+            <button type="button" id="togglePwdBtn" onclick="togglePassword()" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold px-2 py-1 rounded-lg text-zinc-400 hover:text-white">Show</button>
+          </div>
+          <button id="ownerLoginBtn" type="submit" class="w-full py-2.5 rounded-xl bg-crimson hover:bg-rose-600 text-xs font-bold text-white disabled:opacity-60">LOGIN TO DASHBOARD</button>
+        </form>
+        <button type="button" onclick="resetOwnerPassword()" class="text-[11px] text-sky-400 hover:underline">Forgot password?</button>
+        <div id="loginErr" class="text-xs text-rose-400 min-h-[16px]"></div>
+        <div id="loginInfo" class="text-xs text-emerald-400"></div>
       </div>
 
       <!-- OWNER DASHBOARD -->
@@ -158,10 +165,11 @@
           <div>
             <h2 class="text-lg font-extrabold">OWNER DASHBOARD</h2>
             <p id="ownerSyncStatus" class="text-xs text-zinc-400">Deepak Fitness Club • Initializing...</p>
+            <p id="ownerEmailLabel" class="text-[11px] text-emerald-400 mt-0.5"></p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button onclick="openMemberModal()" class="px-3.5 py-2 rounded-xl bg-crimson text-xs font-bold text-white">+ ADD MEMBER</button>
-            <button onclick="lockOwner()" class="px-3.5 py-2 rounded-xl bg-zinc-800 border border-white/15 text-xs font-bold">LOCK</button>
+            <button onclick="logoutOwner()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/15 text-xs font-bold">LOGOUT</button>
           </div>
         </div>
 
@@ -276,13 +284,13 @@
 
   <!-- FIREBASE COMPAT SDKs -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <script>
-    const OWNER_PIN = "86300";
+    const OWNER_UIDS = ["QIXDUxM4UNR3fojsIGOIdMP1V4j2", "VlbiA4TwZaULi3dx4v49ww9FMcE3"];
     const STORAGE_KEY = "dfc_state_v4";
     const FB_CONFIG_KEY = "dfc_firebase_cfg_v1";
-    // Shared Firestore collection & document path so EVERY device reads/writes the exact same record
     const CLUB_COLLECTION = "clubs";
     const CLUB_DOC_ID = "deepak-fitness-club";
 
@@ -301,10 +309,26 @@
       auditLogs: []
     };
 
-    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || structuredClone(DEFAULT_STATE);
+    function deepClone(obj) {
+      return JSON.parse(JSON.stringify(obj));
+    }
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || deepClone(DEFAULT_STATE);
     let currentFilter = "all";
     let db = null;
+    let auth = null;
+    let currentOwner = null;
     let unsubCloud = null;
+    let unsubAuth = null;
     let cloudReady = false;
 
     function normPhone(p) {
@@ -316,7 +340,7 @@
       const el = document.getElementById("toast");
       el.textContent = msg;
       el.className = "fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl text-white text-xs font-bold shadow-lg " + (isErr ? "bg-rose-600" : "bg-emerald-600");
-      setTimeout(() => el.classList.add("hidden"), 2800);
+      setTimeout(() => el.classList.add("hidden"), 3200);
     }
 
     function setSyncStatus(mode, label) {
@@ -336,15 +360,145 @@
       }
     }
 
+    function isAuthorizedOwner(user) {
+      return !!(user && OWNER_UIDS.includes(user.uid));
+    }
+
+    function requireOwnerAuth() {
+      if (!auth || !isAuthorizedOwner(auth.currentUser)) {
+        showToast("Please login as authorized Owner first.", true);
+        updateOwnerUI(null);
+        return false;
+      }
+      return true;
+    }
+
+    function updateOwnerUI(user) {
+      const lockEl = document.getElementById("ownerLock");
+      const panelEl = document.getElementById("ownerPanel");
+      const emailLbl = document.getElementById("ownerEmailLabel");
+      if (isAuthorizedOwner(user)) {
+        currentOwner = user;
+        lockEl.classList.add("hidden");
+        panelEl.classList.remove("hidden");
+        document.getElementById("loginErr").textContent = "";
+        document.getElementById("loginInfo").textContent = "";
+        if (emailLbl) emailLbl.textContent = "Signed in as: " + (user.email || user.uid);
+        renderAll();
+      } else {
+        currentOwner = null;
+        panelEl.classList.add("hidden");
+        lockEl.classList.remove("hidden");
+        if (emailLbl) emailLbl.textContent = "";
+      }
+    }
+
+    function getAuthErrorMessage(err) {
+      const code = err?.code || "";
+      if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+        return "Wrong email or password. Please check and try again.";
+      }
+      if (code === "auth/invalid-email") return "Please enter a valid email address.";
+      if (code === "auth/too-many-requests") return "Too many attempts. Please wait a few minutes and try again.";
+      if (code === "auth/unauthorized-domain") return "This domain is not authorized in Firebase Authentication.";
+      if (code === "auth/network-request-failed") return "Network error. Check your internet connection.";
+      return err?.message || "Login failed. Please try again.";
+    }
+
+    function togglePassword() {
+      const inp = document.getElementById("ownerPasswordInput");
+      const btn = document.getElementById("togglePwdBtn");
+      if (inp.type === "password") {
+        inp.type = "text";
+        btn.textContent = "Hide";
+      } else {
+        inp.type = "password";
+        btn.textContent = "Show";
+      }
+    }
+
+    async function loginOwner(e) {
+      if (e) e.preventDefault();
+      const errEl = document.getElementById("loginErr");
+      const infoEl = document.getElementById("loginInfo");
+      const btn = document.getElementById("ownerLoginBtn");
+      errEl.textContent = "";
+      infoEl.textContent = "";
+
+      if (!auth) {
+        errEl.textContent = "Firebase is not initialized yet. Please wait or refresh.";
+        return;
+      }
+
+      const email = document.getElementById("ownerEmailInput").value.trim();
+      const password = document.getElementById("ownerPasswordInput").value;
+      if (!email || !password) {
+        errEl.textContent = "Enter both Owner email and password.";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "SIGNING IN...";
+      try {
+        const cred = await auth.signInWithEmailAndPassword(email, password);
+        if (!isAuthorizedOwner(cred.user)) {
+          await auth.signOut();
+          errEl.textContent = "This account is not authorized as club owner.";
+          return;
+        }
+        document.getElementById("ownerPasswordInput").value = "";
+        showToast("Owner login successful!");
+      } catch (err) {
+        errEl.textContent = getAuthErrorMessage(err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "LOGIN TO DASHBOARD";
+      }
+    }
+
+    async function resetOwnerPassword() {
+      const errEl = document.getElementById("loginErr");
+      const infoEl = document.getElementById("loginInfo");
+      errEl.textContent = "";
+      infoEl.textContent = "";
+
+      if (!auth) {
+        errEl.textContent = "Firebase is not ready yet. Please refresh.";
+        return;
+      }
+      const email = document.getElementById("ownerEmailInput").value.trim();
+      if (!email) {
+        errEl.textContent = "Enter your Owner Email above first, then tap Forgot password.";
+        return;
+      }
+      try {
+        await auth.sendPasswordResetEmail(email);
+        infoEl.textContent = "Password reset link sent to your email (check spam folder too).";
+      } catch (err) {
+        errEl.textContent = getAuthErrorMessage(err);
+      }
+    }
+
+    async function logoutOwner() {
+      try {
+        if (auth) await auth.signOut();
+        document.getElementById("ownerPasswordInput").value = "";
+        showToast("Logged out securely.");
+      } catch (err) {
+        showToast("Logout error: " + (err.message || err.code), true);
+      }
+    }
+
     function getSavedFbConfig() {
       try {
         const raw = localStorage.getItem(FB_CONFIG_KEY);
         if (raw) return JSON.parse(raw);
       } catch (e) {}
-      return null;
+      return { apiKey: "AIzaSyDqIszUUcn_jEGn1N9QVBJa1ti7KQ9UNzU", authDomain: "pfc-agra.firebaseapp.com", projectId: "pfc-agra", storageBucket: "pfc-agra.firebasestorage.app", messagingSenderId: "551273409092", appId: "1:551273409092:web:d700e79d7ac8daf673aa11", measurementId: "G-39TGWB2YMC" };
     }
 
     function saveFirebaseConfig() {
+      if (!requireOwnerAuth()) return;
       const raw = document.getElementById("fbConfigBox").value.trim();
       try {
         const parsed = JSON.parse(raw);
@@ -368,10 +522,23 @@
       }
       try {
         if (unsubCloud) { unsubCloud(); unsubCloud = null; }
-        const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg);
-        db = firebase.firestore(app);
-        const docRef = db.collection(CLUB_COLLECTION).doc(CLUB_DOC_ID);
+        if (unsubAuth) { unsubAuth(); unsubAuth = null; }
 
+        const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg);
+        auth = firebase.auth(app);
+        db = firebase.firestore(app);
+
+        unsubAuth = auth.onAuthStateChanged(async (user) => {
+          if (user && !isAuthorizedOwner(user)) {
+            await auth.signOut();
+            updateOwnerUI(null);
+            document.getElementById("loginErr").textContent = "This account is not authorized as club owner.";
+            return;
+          }
+          updateOwnerUI(user);
+        });
+
+        const docRef = db.collection(CLUB_COLLECTION).doc(CLUB_DOC_ID);
         unsubCloud = docRef.onSnapshot((snap) => {
           cloudReady = true;
           setSyncStatus("live", "Firebase Live");
@@ -396,26 +563,42 @@
       }
     }
 
-    async function persistState(actionLabel, detail) {
+    async function persistState(actionLabel, detail, prevState) {
+      if (!requireOwnerAuth()) {
+        if (prevState) { state = prevState; renderAll(); }
+        return false;
+      }
+
       if (actionLabel) {
         state.auditLogs.unshift({ ts: new Date().toLocaleString("en-IN"), action: actionLabel, detail: detail || "" });
         state.auditLogs = state.auditLogs.slice(0, 100);
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      renderAll();
 
-      if (db && cloudReady) {
-        try {
-          await db.collection(CLUB_COLLECTION).doc(CLUB_DOC_ID).set({
-            settings: state.settings,
-            members: state.members,
-            auditLogs: state.auditLogs,
-            updatedAt: new Date().toISOString()
-          }, { merge: true });
-        } catch (e) {
-          showToast("Cloud save failed: " + (e.code || e.message), true);
-          console.error(e);
+      if (!db) {
+        showToast("Firebase not connected. Changes were not saved to cloud.", true);
+        if (prevState) { state = prevState; renderAll(); }
+        return false;
+      }
+
+      try {
+        await db.collection(CLUB_COLLECTION).doc(CLUB_DOC_ID).set({
+          settings: state.settings,
+          members: state.members,
+          auditLogs: state.auditLogs,
+          updatedAt: new Date().toISOString()
+        }, { merge: true });
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        renderAll();
+        return true;
+      } catch (e) {
+        if (prevState) {
+          state = prevState;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          renderAll();
         }
+        showToast("Cloud save failed: " + (e.code || e.message), true);
+        console.error(e);
+        return false;
       }
     }
 
@@ -440,24 +623,6 @@
       if (name === "settings") fillSettingsForm();
       if (name === "whatsapp") renderWhatsApp();
       if (name === "logs") renderLogs();
-    }
-
-    function unlockOwner() {
-      const val = document.getElementById("ownerPinInput").value.trim();
-      if (val === OWNER_PIN) {
-        document.getElementById("ownerLock").classList.add("hidden");
-        document.getElementById("ownerPanel").classList.remove("hidden");
-        document.getElementById("pinErr").textContent = "";
-        renderAll();
-      } else {
-        document.getElementById("pinErr").textContent = "Wrong PIN. Please try again.";
-      }
-    }
-
-    function lockOwner() {
-      document.getElementById("ownerPanel").classList.add("hidden");
-      document.getElementById("ownerLock").classList.remove("hidden");
-      document.getElementById("ownerPinInput").value = "";
     }
 
     function toggleLang() {
@@ -521,28 +686,29 @@
             ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">${dl}D LEFT</span>`
             : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">${dl}D LEFT</span>`);
         const phone = normPhone(m.phone);
+        const safeId = esc(m.id);
         const waMsg = encodeURIComponent(`Namaste ${m.name}, Deepak Fitness Club (Fatehabad, Agra) se reminder: aapki membership ${m.expiryDate} ko expire ho rahi hai. Renew karne ke liye sampark karein.`);
         return `
           <div class="rounded-2xl bg-surface border border-white/10 p-3.5 space-y-2">
             <div class="flex items-start justify-between gap-2">
               <div>
-                <div class="font-bold text-sm text-white">${m.name}</div>
-                <div class="text-xs text-sky-400 font-medium">☎ ${phone}</div>
+                <div class="font-bold text-sm text-white">${esc(m.name)}</div>
+                <div class="text-xs text-sky-400 font-medium">☎ ${esc(phone)}</div>
               </div>
               ${badge}
             </div>
             <div class="grid grid-cols-2 gap-1 text-[11px] text-zinc-300">
-              <div>Batch: <span class="font-semibold">${m.batch}</span></div>
-              <div>Fee: <span class="font-semibold">₹${m.fee}</span></div>
-              <div>Join: <span class="font-semibold">${m.joinDate}</span></div>
-              <div>Exp: <span class="font-semibold">${m.expiryDate}</span></div>
+              <div>Batch: <span class="font-semibold">${esc(m.batch)}</span></div>
+              <div>Fee: <span class="font-semibold">₹${esc(m.fee)}</span></div>
+              <div>Join: <span class="font-semibold">${esc(m.joinDate)}</span></div>
+              <div>Exp: <span class="font-semibold">${esc(m.expiryDate)}</span></div>
             </div>
             <div class="flex flex-wrap gap-1.5 pt-1">
-              <button onclick="renewMember('${m.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-[11px] font-bold text-white">+1 Mo</button>
-              <a href="tel:${phone}" class="px-2.5 py-1 rounded-lg bg-sky-600 text-[11px] font-bold text-white">Call</a>
-              <a href="https://wa.me/91${phone}?text=${waMsg}" target="_blank" class="px-2.5 py-1 rounded-lg bg-green-600 text-[11px] font-bold text-white">WA</a>
-              <button onclick="openMemberModal('${m.id}')" class="px-2.5 py-1 rounded-lg bg-zinc-700 text-[11px] font-bold text-white">Edit</button>
-              <button onclick="deleteMember('${m.id}')" class="px-2.5 py-1 rounded-lg bg-rose-700/80 text-[11px] font-bold text-white">×</button>
+              <button onclick="renewMember('${safeId}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-[11px] font-bold text-white">+1 Mo</button>
+              <a href="tel:${esc(phone)}" class="px-2.5 py-1 rounded-lg bg-sky-600 text-[11px] font-bold text-white">Call</a>
+              <a href="https://wa.me/91${esc(phone)}?text=${waMsg}" target="_blank" class="px-2.5 py-1 rounded-lg bg-green-600 text-[11px] font-bold text-white">WA</a>
+              <button onclick="openMemberModal('${safeId}')" class="px-2.5 py-1 rounded-lg bg-zinc-700 text-[11px] font-bold text-white">Edit</button>
+              <button onclick="deleteMember('${safeId}')" class="px-2.5 py-1 rounded-lg bg-rose-700/80 text-[11px] font-bold text-white">×</button>
             </div>
           </div>`;
       }).join("");
@@ -560,8 +726,8 @@
         const phone = normPhone(m.phone);
         const msg = encodeURIComponent(`Namaste ${m.name}, Deepak Fitness Club ki taraf se reminder: aapki membership ${dl < 0 ? 'expire ho chuki hai' : dl + ' din mein expire hone wali hai'} (${m.expiryDate}).`);
         return `<div class="rounded-xl bg-surface border border-white/10 p-3 flex items-center justify-between gap-2 text-xs">
-          <div><div class="font-bold">${m.name}</div><div class="text-zinc-400">${phone} • Exp: ${m.expiryDate}</div></div>
-          <a href="https://wa.me/91${phone}?text=${msg}" target="_blank" class="px-3 py-1.5 rounded-lg bg-green-600 font-bold text-white">Send WA</a>
+          <div><div class="font-bold">${esc(m.name)}</div><div class="text-zinc-400">${esc(phone)} • Exp: ${esc(m.expiryDate)}</div></div>
+          <a href="https://wa.me/91${esc(phone)}?text=${msg}" target="_blank" class="px-3 py-1.5 rounded-lg bg-green-600 font-bold text-white">Send WA</a>
         </div>`;
       }).join("");
     }
@@ -574,12 +740,13 @@
       }
       box.innerHTML = state.auditLogs.map(l => `
         <div class="rounded-lg bg-surface border border-white/10 px-3 py-2 flex justify-between gap-2">
-          <div><span class="font-bold text-rose-400">${l.action}</span> ${l.detail}</div>
-          <div class="text-zinc-500 whitespace-nowrap">${l.ts}</div>
+          <div><span class="font-bold text-rose-400">${esc(l.action)}</span> ${esc(l.detail)}</div>
+          <div class="text-zinc-500 whitespace-nowrap">${esc(l.ts)}</div>
         </div>`).join("");
     }
 
     function openMemberModal(id = "") {
+      if (!requireOwnerAuth()) return;
       document.getElementById("editId").value = id;
       const m = state.members.find(x => x.id === id);
       document.getElementById("modalTitle").textContent = m ? "EDIT MEMBER" : "ADD MEMBER";
@@ -599,7 +766,8 @@
       document.getElementById("memberModal").classList.add("hidden");
     }
 
-    function saveMember() {
+    async function saveMember() {
+      if (!requireOwnerAuth()) return;
       const id = document.getElementById("editId").value;
       const name = document.getElementById("mName").value.trim();
       const phone = normPhone(document.getElementById("mPhone").value);
@@ -612,35 +780,43 @@
         showToast("Enter valid name and 10-digit phone.", true);
         return;
       }
+      const prevState = deepClone(state);
+      let ok = false;
       if (id) {
         const idx = state.members.findIndex(x => x.id === id);
         if (idx >= 0) state.members[idx] = { ...state.members[idx], name, phone, joinDate, expiryDate, fee, batch, plan };
-        persistState("EDIT", `Updated ${name} (${phone})`);
+        ok = await persistState("EDIT", `Updated ${name} (${phone})`, prevState);
       } else {
         state.members.push({ id: "m_" + Date.now(), name, phone, joinDate, expiryDate, fee, batch, plan, streak: 0, lastCheckin: "" });
-        persistState("ADD", `Added ${name} (${phone})`);
+        ok = await persistState("ADD", `Added ${name} (${phone})`, prevState);
       }
-      closeMemberModal();
-      showToast("Member saved & synced!");
+      if (ok) {
+        closeMemberModal();
+        showToast("Member saved & synced!");
+      }
     }
 
-    function renewMember(id) {
+    async function renewMember(id) {
+      if (!requireOwnerAuth()) return;
+      const prevState = deepClone(state);
       const m = state.members.find(x => x.id === id);
       if (!m) return;
       const d = new Date(m.expiryDate + "T00:00:00");
       d.setDate(d.getDate() + 30);
       m.expiryDate = d.toISOString().slice(0, 10);
-      persistState("RENEW", `Renewed ${m.name} to ${m.expiryDate}`);
-      showToast(`${m.name} renewed +1 month!`);
+      const ok = await persistState("RENEW", `Renewed ${m.name} to ${m.expiryDate}`, prevState);
+      if (ok) showToast(`${m.name} renewed +1 month!`);
     }
 
-    function deleteMember(id) {
+    async function deleteMember(id) {
+      if (!requireOwnerAuth()) return;
       const m = state.members.find(x => x.id === id);
       if (!m) return;
       if (!confirm(`Delete ${m.name}?`)) return;
+      const prevState = deepClone(state);
       state.members = state.members.filter(x => x.id !== id);
-      persistState("DELETE", `Deleted ${m.name} (${normPhone(m.phone)})`);
-      showToast("Member deleted.");
+      const ok = await persistState("DELETE", `Deleted ${m.name} (${normPhone(m.phone)})`, prevState);
+      if (ok) showToast("Member deleted.");
     }
 
     function fillSettingsForm() {
@@ -655,7 +831,9 @@
       document.getElementById("setNotice").value = s.notice;
     }
 
-    function saveSettings() {
+    async function saveSettings() {
+      if (!requireOwnerAuth()) return;
+      const prevState = deepClone(state);
       state.settings = {
         morningTime: document.getElementById("setMorning").value.trim(),
         eveningTime: document.getElementById("setEvening").value.trim(),
@@ -666,8 +844,8 @@
         feeYearly: Number(document.getElementById("setFeeY").value || 3600),
         notice: document.getElementById("setNotice").value.trim()
       };
-      persistState("SETTINGS", "Updated club settings & fees");
-      showToast("Settings saved & synced!");
+      const ok = await persistState("SETTINGS", "Updated club settings & fees", prevState);
+      if (ok) showToast("Settings saved & synced!");
     }
 
     function lookupMember() {
@@ -682,16 +860,16 @@
       box.innerHTML = `
         <div class="rounded-2xl bg-black/40 border border-white/15 p-4 space-y-2 text-xs">
           <div class="flex justify-between items-center">
-            <div class="text-base font-extrabold text-white">${m.name}</div>
+            <div class="text-base font-extrabold text-white">${esc(m.name)}</div>
             <span class="px-2.5 py-0.5 rounded-full font-bold ${dl < 0 ? 'bg-rose-600' : 'bg-emerald-600'}">${dl < 0 ? 'EXPIRED' : dl + 'D LEFT'}</span>
           </div>
-          <div class="text-sky-400">☎ ${normPhone(m.phone)}</div>
+          <div class="text-sky-400">☎ ${esc(normPhone(m.phone))}</div>
           <div class="grid grid-cols-2 gap-1.5 pt-1 text-zinc-300">
-            <div>Batch: <b>${m.batch}</b></div>
-            <div>Fee: <b>₹${m.fee}</b></div>
-            <div>Join: <b>${m.joinDate}</b></div>
-            <div>Expiry: <b>${m.expiryDate}</b></div>
-            <div class="col-span-2">Plan: <b>${m.plan || 'Muscle Gain (PPL)'}</b></div>
+            <div>Batch: <b>${esc(m.batch)}</b></div>
+            <div>Fee: <b>₹${esc(m.fee)}</b></div>
+            <div>Join: <b>${esc(m.joinDate)}</b></div>
+            <div>Expiry: <b>${esc(m.expiryDate)}</b></div>
+            <div class="col-span-2">Plan: <b>${esc(m.plan || 'Muscle Gain (PPL)')}</b></div>
           </div>
         </div>`;
     }
@@ -730,21 +908,25 @@
     }
 
     function importJSON(e) {
+      if (!requireOwnerAuth()) { e.target.value = ""; return; }
       const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
           const data = JSON.parse(reader.result);
+          const prevState = deepClone(state);
           state = {
             settings: Object.assign({}, DEFAULT_STATE.settings, data.settings || {}),
             members: Array.isArray(data.members) ? data.members : [],
             auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs : []
           };
-          persistState("IMPORT", `Imported ${state.members.length} members from JSON`);
-          showToast(`Backup imported (${state.members.length} members)!`);
+          const ok = await persistState("IMPORT", `Imported ${state.members.length} members from JSON`, prevState);
+          if (ok) showToast(`Backup imported (${state.members.length} members)!`);
         } catch (err) {
           showToast("Invalid JSON backup file.", true);
+        } finally {
+          e.target.value = "";
         }
       };
       reader.readAsText(file);
